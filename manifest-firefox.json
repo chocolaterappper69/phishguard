@@ -1,0 +1,70 @@
+{
+  "manifest_version": 2,
+  "name": "PhishGuard",
+  "version": "1.1.0",
+  "description": "Real-time phishing detection — catch lookalike domains, suspicious forms, and malicious redirects before they catch you.",
+  "author": "PhishGuard",
+  "permissions": [
+    "tabs",
+    "webNavigation",
+    "webRequest",
+    "webRequestBlocking",
+    "storage",
+    "unlimitedStorage",
+    "alarms",
+    "notifications",
+    "activeTab",
+    "<all_urls>"
+  ],
+  "background": {
+    "scripts": [
+      "background/compat-shim.js",
+      "background/detection-engine-mv2.js",
+      "background/service-worker-mv2.js"
+    ],
+    "persistent": true
+  },
+  "content_scripts": [
+    {
+      "matches": [
+        "<all_urls>"
+      ],
+      "js": [
+        "content/content-mv2.js"
+      ],
+      "run_at": "document_start",
+      "all_frames": true
+    }
+  ],
+  "browser_action": {
+    "default_popup": "popup/popup.html",
+    "default_icon": {
+      "16": "icons/icon16.png",
+      "48": "icons/icon48.png",
+      "128": "icons/icon128.png"
+    },
+    "default_title": "PhishGuard — Site Safety"
+  },
+  "icons": {
+    "16": "icons/icon16.png",
+    "48": "icons/icon48.png",
+    "128": "icons/icon128.png"
+  },
+  "web_accessible_resources": [
+    "warning/warning.html"
+  ],
+  "browser_specific_settings": {
+    "gecko": {
+      "id": "phishguard@extension",
+      "strict_min_version": "140.0",
+      "data_collection_permissions": {
+        "required": [
+          "none"
+        ]
+      }
+    },
+    "gecko_android": {
+      "strict_min_version": "142.0"
+    }
+  }
+}

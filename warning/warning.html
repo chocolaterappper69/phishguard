@@ -1,0 +1,58 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>PhishGuard — Dangerous site blocked</title>
+<style>
+  *,*::before,*::after { box-sizing: border-box; margin: 0; padding: 0; }
+  body {
+    min-height: 100vh; display: flex; align-items: center; justify-content: center;
+    background: #1a0b0e; color: #f1f5f9; padding: 24px;
+    font: 15px/1.6 -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
+  }
+  .card {
+    max-width: 640px; width: 100%; background: #111827; border: 1px solid #7f1d1d;
+    border-radius: 16px; padding: 36px 36px 28px; box-shadow: 0 20px 60px rgba(0,0,0,.5);
+  }
+  .icon { font-size: 48px; line-height: 1; margin-bottom: 16px; }
+  h1 { font-size: 24px; font-weight: 800; margin-bottom: 8px; }
+  .lead { color: #cbd5e1; margin-bottom: 20px; }
+  .host {
+    font: 600 15px/1.4 ui-monospace, SFMono-Regular, Menlo, monospace; color: #fca5a5;
+    background: rgba(239,68,68,.12); border: 1px solid rgba(239,68,68,.35);
+    border-radius: 8px; padding: 10px 12px; word-break: break-all; margin-bottom: 20px;
+  }
+  .section-title { font-size: 11px; font-weight: 700; letter-spacing: .1em; text-transform: uppercase; color: #94a3b8; margin-bottom: 8px; }
+  ul { list-style: none; margin-bottom: 24px; }
+  li { padding: 8px 0; border-bottom: 1px solid #1f2937; font-size: 14px; color: #e2e8f0; }
+  li:last-child { border-bottom: none; }
+  li .type { display: block; font-size: 11px; font-weight: 700; text-transform: uppercase; color: #f87171; letter-spacing: .05em; }
+  .actions { display: flex; gap: 12px; align-items: center; flex-wrap: wrap; }
+  button { font: 600 14px sans-serif; border-radius: 8px; cursor: pointer; border: none; padding: 11px 18px; }
+  #back { background: #22c55e; color: #052e12; }
+  #back:hover { background: #16a34a; }
+  #proceed { background: none; color: #94a3b8; text-decoration: underline; padding: 11px 4px; }
+  #proceed:hover { color: #e2e8f0; }
+  .score { margin-left: auto; font-size: 12px; color: #64748b; }
+  .note { margin-top: 18px; font-size: 12px; color: #64748b; }
+</style>
+</head>
+<body>
+  <main class="card" role="alert">
+    <div class="icon">🚨</div>
+    <h1>PhishGuard stopped this page</h1>
+    <p class="lead">This site looks like a phishing page. It could try to steal your passwords, card details or crypto wallet. Nothing from it has been loaded.</p>
+    <div class="host" id="host">—</div>
+    <div class="section-title">Why it was blocked</div>
+    <ul id="reasons"><li>Checking…</li></ul>
+    <div class="actions">
+      <button id="back" type="button">Go back to safety</button>
+      <button id="proceed" type="button">I understand the risk, open it anyway</button>
+      <span class="score" id="score"></span>
+    </div>
+    <p class="note">"Open it anyway" adds this site to your trusted list. You can clear that list in PhishGuard's settings.</p>
+  </main>
+  <script src="warning.js"></script>
+</body>
+</html>

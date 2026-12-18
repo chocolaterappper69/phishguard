@@ -1,0 +1,19 @@
+# Test dependencies (jsdom), installed with `cd tests && npm install`
+node_modules/
+
+# Chrome writes this into unpacked extensions; it is not source
+_metadata/
+
+# Packaged builds
+*.zip
+*.xpi
+*.crx
+*.pem
+web-ext-artifacts/
+
+# OS / editor clutter
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/
+*.log

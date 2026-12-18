@@ -1,0 +1,398 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>PhishGuard</title>
+<style>
+  *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+
+  :root {
+    --safe:    #22c55e;
+    --low:     #f59e0b;
+    --warning: #f97316;
+    --danger:  #ef4444;
+    --bg:      #0f172a;
+    --surface: #1e293b;
+    --border:  #334155;
+    --text:    #f1f5f9;
+    --muted:   #94a3b8;
+    --radius:  10px;
+  }
+
+  body {
+    width: 360px;
+    min-height: 200px;
+    background: var(--bg);
+    color: var(--text);
+    font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
+    font-size: 13px;
+    line-height: 1.5;
+  }
+
+  /* ── Header ─────────────────────────────────────── */
+  .header {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    padding: 14px 16px 12px;
+    border-bottom: 1px solid var(--border);
+  }
+  .logo { font-size: 22px; }
+  .brand {
+    font-size: 15px;
+    font-weight: 700;
+    letter-spacing: -.3px;
+  }
+  .brand span { color: var(--danger); }
+  .tab-host {
+    margin-left: auto;
+    font-size: 11px;
+    color: var(--muted);
+    max-width: 140px;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    text-align: right;
+  }
+
+  /* ── Risk Card ───────────────────────────────────── */
+  .risk-card {
+    margin: 14px 14px 0;
+    border-radius: var(--radius);
+    padding: 14px 16px;
+    display: flex;
+    align-items: center;
+    gap: 14px;
+    transition: background .3s;
+  }
+  .risk-card.safe    { background: rgba(34,197, 94,.12); border:1px solid rgba(34,197, 94,.3); }
+  .risk-card.low     { background: rgba(245,158, 11,.12); border:1px solid rgba(245,158, 11,.3); }
+  .risk-card.warning { background: rgba(249,115, 22,.12); border:1px solid rgba(249,115, 22,.3); }
+  .risk-card.danger  { background: rgba(239, 68, 68,.14); border:1px solid rgba(239, 68, 68,.4); }
+  .risk-card.unknown { background: rgba(100,116,139,.12); border:1px solid rgba(100,116,139,.3); }
+
+  .risk-icon { font-size: 32px; flex-shrink: 0; }
+  .risk-info { flex: 1; min-width: 0; }
+  .risk-label {
+    font-size: 15px;
+    font-weight: 700;
+    margin-bottom: 2px;
+  }
+  .risk-label.safe    { color: var(--safe); }
+  .risk-label.low     { color: var(--low); }
+  .risk-label.warning { color: var(--warning); }
+  .risk-label.danger  { color: var(--danger); }
+
+  .risk-score {
+    font-size: 11px;
+    color: var(--muted);
+  }
+
+  /* Score bar */
+  .score-bar-wrap {
+    margin: 10px 14px 0;
+    background: var(--surface);
+    border-radius: 99px;
+    height: 6px;
+    overflow: hidden;
+  }
+  .score-bar-fill {
+    height: 100%;
+    border-radius: 99px;
+    transition: width .4s ease, background .4s;
+  }
+
+  /* ── Findings list ───────────────────────────────── */
+  .findings-section {
+    padding: 12px 14px 0;
+  }
+  .section-title {
+    font-size: 11px;
+    font-weight: 600;
+    letter-spacing: .08em;
+    text-transform: uppercase;
+    color: var(--muted);
+    margin-bottom: 8px;
+  }
+  .finding-item {
+    display: flex;
+    gap: 10px;
+    padding: 9px 12px;
+    background: var(--surface);
+    border-radius: 8px;
+    margin-bottom: 6px;
+    border: 1px solid var(--border);
+  }
+  .finding-icon { flex-shrink: 0; font-size: 15px; margin-top: 1px; }
+  .finding-type {
+    font-size: 11px;
+    font-weight: 600;
+    color: var(--warning);
+    text-transform: uppercase;
+    letter-spacing: .06em;
+    margin-bottom: 2px;
+  }
+  .finding-detail { color: var(--muted); font-size: 12px; }
+
+  .no-findings {
+    text-align: center;
+    color: var(--muted);
+    padding: 20px 0;
+    font-size: 12px;
+  }
+
+  /* ── Redirect chain ──────────────────────────────── */
+  .redirect-chain {
+    margin: 10px 14px 0;
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    padding: 10px 12px;
+    font-size: 12px;
+    color: var(--muted);
+  }
+  .redirect-chain .step {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    margin-bottom: 4px;
+  }
+  .redirect-chain .arrow { color: var(--border); }
+
+  /* ── Tabs ────────────────────────────────────────── */
+  .tabs {
+    display: flex;
+    gap: 4px;
+    padding: 12px 14px 0;
+  }
+  .tab-btn {
+    flex: 1;
+    background: var(--surface);
+    border: 1px solid var(--border);
+    color: var(--muted);
+    font-size: 12px;
+    font-weight: 600;
+    padding: 7px;
+    border-radius: 7px;
+    cursor: pointer;
+    transition: all .2s;
+    text-align: center;
+  }
+  .tab-btn.active {
+    background: var(--border);
+    color: var(--text);
+  }
+  .tab-content { display: none; }
+  .tab-content.active { display: block; }
+
+  /* ── History tab ─────────────────────────────────── */
+  .history-list { padding: 10px 14px; max-height: 260px; overflow-y: auto; }
+  .history-item {
+    padding: 9px 11px;
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    margin-bottom: 6px;
+  }
+  .history-url {
+    font-size: 12px;
+    color: var(--text);
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    max-width: 300px;
+    display: block;
+  }
+  .history-meta {
+    font-size: 11px;
+    color: var(--muted);
+    margin-top: 3px;
+    display: flex;
+    gap: 8px;
+  }
+  .pill {
+    display: inline-block;
+    padding: 1px 7px;
+    border-radius: 99px;
+    font-size: 10px;
+    font-weight: 700;
+    text-transform: uppercase;
+  }
+  .pill.danger  { background: rgba(239, 68, 68,.2); color: var(--danger); }
+  .pill.warning { background: rgba(249,115, 22,.2); color: var(--warning); }
+  .pill.low     { background: rgba(245,158, 11,.2); color: var(--low); }
+
+  /* ── Settings ────────────────────────────────────── */
+  .settings-list { padding: 10px 14px; }
+  .setting-row {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding: 10px 12px;
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    margin-bottom: 6px;
+  }
+  .setting-label { font-size: 13px; }
+  .setting-desc  { font-size: 11px; color: var(--muted); margin-top: 2px; }
+  .toggle {
+    width: 36px; height: 20px;
+    background: var(--border);
+    border-radius: 99px;
+    cursor: pointer;
+    position: relative;
+    transition: background .2s;
+    flex-shrink: 0;
+    border: none;
+  }
+  .toggle.on { background: var(--safe); }
+  .toggle::after {
+    content:'';
+    position:absolute;
+    width:16px;height:16px;
+    background:#fff;
+    border-radius:50%;
+    top:2px;left:2px;
+    transition:left .2s;
+  }
+  .toggle.on::after { left:18px; }
+
+  /* ── Footer ──────────────────────────────────────── */
+  .footer {
+    padding: 10px 14px 14px;
+    display: flex;
+    gap: 8px;
+  }
+  .btn {
+    flex: 1;
+    padding: 8px;
+    border-radius: 8px;
+    font: 600 12px sans-serif;
+    cursor: pointer;
+    text-align: center;
+    border: 1px solid var(--border);
+    background: var(--surface);
+    color: var(--text);
+    transition: opacity .15s;
+  }
+  .btn:hover { opacity: .8; }
+  .trust-row { padding: 4px 14px 12px; display: none; }
+  .trust-row .btn { width: 100%; }
+  .feed-status { padding: 4px 14px 10px; font-size: 11px; color: var(--muted); line-height: 1.5; }
+  .feed-status .err { color: var(--danger); }
+  .btn.danger-btn { background: rgba(239,68,68,.15); border-color: var(--danger); color: var(--danger); }
+
+  /* ── Empty state ─────────────────────────────────── */
+  .empty { text-align: center; padding: 24px 16px; color: var(--muted); font-size: 12px; }
+  .empty .icon { font-size: 28px; margin-bottom: 6px; }
+</style>
+</head>
+<body>
+
+<div class="header">
+  <div class="logo">🛡️</div>
+  <div>
+    <div class="brand">Phish<span>Guard</span></div>
+  </div>
+  <div class="tab-host" id="currentHost">—</div>
+</div>
+
+<div id="riskCard" class="risk-card unknown" style="display:none">
+  <div class="risk-icon" id="riskIcon">🔍</div>
+  <div class="risk-info">
+    <div class="risk-label unknown" id="riskLabel">Analysing…</div>
+    <div class="risk-score" id="riskScore"></div>
+  </div>
+</div>
+<div class="score-bar-wrap" id="scoreBarWrap" style="display:none">
+  <div class="score-bar-fill" id="scoreBar" style="width:0%"></div>
+</div>
+
+<div class="tabs">
+  <button class="tab-btn active" data-tab="findings">Findings</button>
+  <button class="tab-btn" data-tab="history">History</button>
+  <button class="tab-btn" data-tab="settings">Settings</button>
+</div>
+
+<!-- Findings Tab -->
+<div class="tab-content active" id="tab-findings">
+  <div class="trust-row" id="trustRow">
+    <button class="btn" id="trustSite" title="Stop flagging this site (you can undo this in Settings)">This is a site I trust — stop flagging it</button>
+  </div>
+  <div class="findings-section">
+    <div id="findingsList"></div>
+  </div>
+  <div id="redirectSection" style="display:none">
+    <div class="findings-section">
+      <div class="section-title">Redirect Chain</div>
+    </div>
+    <div class="redirect-chain" id="redirectChain"></div>
+  </div>
+</div>
+
+<!-- History Tab -->
+<div class="tab-content" id="tab-history">
+  <div class="history-list" id="historyList">
+    <div class="empty"><div class="icon">📋</div>No threats detected yet</div>
+  </div>
+</div>
+
+<!-- Settings Tab -->
+<div class="tab-content" id="tab-settings">
+  <div class="settings-list">
+    <div class="setting-row">
+      <div>
+        <div class="setting-label">Desktop Notifications</div>
+        <div class="setting-desc">Alert when a dangerous site is visited</div>
+      </div>
+      <button class="toggle on" id="toggleNotifs"></button>
+    </div>
+    <div class="setting-row">
+      <div>
+        <div class="setting-label">Page Warning Banner</div>
+        <div class="setting-desc">Show in-page banner on suspicious sites</div>
+      </div>
+      <button class="toggle on" id="toggleBanner"></button>
+    </div>
+    <div class="setting-row">
+      <div>
+        <div class="setting-label">Form Inspection</div>
+        <div class="setting-desc">Analyse credential forms for suspicious targets</div>
+      </div>
+      <button class="toggle on" id="toggleForms"></button>
+    </div>
+    <div class="setting-row">
+      <div>
+        <div class="setting-label">Block Dangerous Sites</div>
+        <div class="setting-desc">Show a warning page before a likely phishing site loads</div>
+      </div>
+      <button class="toggle on" id="toggleBlocking"></button>
+    </div>
+    <div class="setting-row">
+      <div>
+        <div class="setting-label">Phishing Feed</div>
+        <div class="setting-desc">OpenPhish list of live phishing sites, refreshed hourly</div>
+      </div>
+      <button class="toggle on" id="toggleFeed"></button>
+    </div>
+    <div class="setting-row">
+      <div>
+        <div class="setting-label">Extended Feed</div>
+        <div class="setting-desc">Phishing.Database (~400k domains, ~11 MB, a few false positives)</div>
+      </div>
+      <button class="toggle" id="toggleExtendedFeed"></button>
+    </div>
+  </div>
+  <div class="feed-status" id="feedStatus">Feed status: loading…</div>
+  <div class="footer">
+    <button class="btn" id="refreshFeeds">Update feeds now</button>
+    <button class="btn" id="clearAllowlist">Clear trusted sites</button>
+    <button class="btn danger-btn" id="clearHistory">Clear History</button>
+  </div>
+</div>
+
+<script src="popup.js"></script>
+</body>
+</html>

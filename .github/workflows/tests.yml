@@ -1,0 +1,44 @@
+name: Tests
+
+on:
+  push:
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    strategy:
+      matrix:
+        node-version: [22, 24]
+    steps:
+      - uses: actions/checkout@v5
+
+      - uses: actions/setup-node@v5
+        with:
+          node-version: ${{ matrix.node-version }}
+          cache: npm
+          cache-dependency-path: tests/package-lock.json
+
+      - name: Install test dependencies (jsdom)
+        run: npm ci
+        working-directory: tests
+
+      - name: Check the Firefox build is up to date
+        run: |
+          node tools/build-mv2.mjs
+          git diff --exit-code -- background content || {
+            echo "::error::The *-mv2.js files are out of date. Run 'node tools/build-mv2.mjs' and commit the result."
+            exit 1
+          }
+
+      - name: Run tests
+        run: npm test
+        working-directory: tests
+
+      - name: Check the manifests are valid JSON
+        run: |
+          node -e "JSON.parse(require('fs').readFileSync('manifest.json'))"
+          node -e "JSON.parse(require('fs').readFileSync('manifest-firefox.json'))"

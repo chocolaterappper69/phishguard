@@ -1,0 +1,12 @@
+{
+  "name": "phishguard-tests",
+  "private": true,
+  "description": "Test runner for the PhishGuard extension (not part of the extension itself)",
+  "type": "module",
+  "scripts": {
+    "test": "node --test *.test.mjs"
+  },
+  "devDependencies": {
+    "jsdom": "^26.1.0"
+  }
+}
