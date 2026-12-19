@@ -105,7 +105,7 @@ var PhishGuard = (function () {
     "razorpay.com","payu.com","billdesk.com","ccavenue.com",
 
     // ── Official alternate domains of brands above ──────────────────────────
-    "deutsche-bank.de","db.com","microsoftonline.com","sharepoint.com","onedrive.com",
+    "deutsche-bank.de","db.com","microsoftonline.com","microsoftonline-p.com","sharepoint.com","onedrive.com",
     "office365.com","americanexpress.com","venmo.com","cash.app","robinhood.com","wise.com",
 
     // ── Crypto wallets & DeFi (heavily phished) ──────────────────────────────
@@ -115,6 +115,12 @@ var PhishGuard = (function () {
     // ── Parcel delivery, e-signature, gaming (common lures) ─────────────────
     "dhl.com","fedex.com","ups.com","docusign.com","docusign.net",
     "roblox.com","steampowered.com","steamcommunity.com","epicgames.com","att.com",
+    // ── Frequent PhishTank targets (measured on 41k live phishing URLs) ─────
+    "allegro.pl","allegrolokalnie.pl","olx.pl","vinted.com","vinted.pl","inpost.pl",
+    "xfinity.com","comcast.com","comcast.net","optus.com.au","telstra.com.au",
+    "bradesco.com.br","itau.com.br","nubank.com.br","caixa.gov.br","smbc.co.jp",
+    "interactivebrokers.com","wetransfer.com","poste.it","labanquepostale.fr","socgen.com",
+    "mercari.com","capitecbank.co.za","ameli.fr",
   ]);
 
   // ── Homoglyph / confusable character map ─────────────────────────────────────
@@ -157,6 +163,15 @@ var PhishGuard = (function () {
     '.tk','.ml','.ga','.cf','.gq','.pw','.top','.xyz','.click',
     '.download','.loan','.work','.party','.review','.gdn','.men',
     '.accountant','.science','.racing','.date','.faith','.bid',
+    // Cheap gTLDs that dominate current PhishTank / Interisle abuse statistics
+    '.sbs','.cfd','.lat','.pics','.cyou','.surf','.buzz','.casa','.icu','.bond',
+    '.rest','.mom','.autos','.boats','.quest',
+  ]);
+
+  // Free subdomain services: anyone gets "name.eu.cc" in a minute, at no cost.
+  // Treated like an abused TLD (they are on the Public Suffix List).
+  const FREE_SUBDOMAIN_SERVICES = new Set([
+    'eu.cc','us.kg','dpdns.org','qzz.io','ggff.net','ccwu.cc','xx.kg',
   ]);
 
   // ── Multi-label public suffixes ──────────────────────────────────────────────
@@ -182,6 +197,11 @@ var PhishGuard = (function () {
     'replit.dev','duckdns.org','ddns.net','no-ip.org','dweb.link','ipfs.io','myshopify.com',
     'surge.sh','fly.dev','railway.app','netlify.com','carrd.co','wordpress.com','jimdosite.com',
     'site123.me','yolasite.com','mystrikingly.com',
+    // Added after the PhishTank test (platforms phishing kits use most)
+    'start.page','bolt.host','lovable.app','myportfolio.com','w3spaces.com','webwave.dev',
+    'wixstudio.com','teemill.com','ghost.io','craftum.io','typedream.app','webcindario.com',
+    'iceiy.com','hstn.me','ukit.me','pory.app','r2.dev','kimi.page','systeme.io',
+    'eu.cc','us.kg','dpdns.org','qzz.io','ggff.net','ccwu.cc','xx.kg',
   ]);
 
   // Free hosting / dynamic-DNS platforms: anyone can pick the subdomain name,
@@ -196,6 +216,10 @@ var PhishGuard = (function () {
     'ddns.net','no-ip.org','dweb.link','ipfs.io','myshopify.com','surge.sh','fly.dev',
     'railway.app','netlify.com','carrd.co','wordpress.com','jimdosite.com','site123.me',
     'yolasite.com','mystrikingly.com',
+    'start.page','bolt.host','lovable.app','myportfolio.com','w3spaces.com','webwave.dev',
+    'wixstudio.com','teemill.com','ghost.io','craftum.io','typedream.app','webcindario.com',
+    'iceiy.com','hstn.me','ukit.me','pory.app','r2.dev','kimi.page','systeme.io',
+    'eu.cc','us.kg','dpdns.org','qzz.io','ggff.net','ccwu.cc','xx.kg',
   ]);
 
   // Developer platforms: people put brand names in project names all the time
@@ -219,6 +243,7 @@ var PhishGuard = (function () {
     'chase','wellsfargo','bankofamerica','citibank','hsbc','barclays','santander','natwest',
     'hdfcbank','icicibank','axisbank','americanexpress','venmo','robinhood','capitalone',
     'commbank','westpac','scotiabank','revolut','monzo','docusign',
+    'allegro','allegrolokalnie','bradesco','itau','nubank','smbc','interactivebrokers',
   ]);
 
   // Words phishing kits put next to a brand ("ledger-live-support", "metamask-restore").
@@ -240,7 +265,12 @@ var PhishGuard = (function () {
     'europa','service','accounts','signin','cloud','teams','meet','azure','sparkasse',
     'uber','otto','state','usa','emirates','kotak','payu','gojek','zoho','proton',
     'ledger','phantom','exodus','wise','cash','venmo','steam','epic','trust',
+    'poste',
   ]);
+
+  // Brands one letter away from big unrelated sites (optus/optum,
+  // inpost/ilpost, wetransfer/wmtransfer): no edit-distance lookalike check.
+  const NO_TYPO_CHECK = new Set(['optus','inpost','wetransfer']);
 
   // ── Keywords that signal credential harvesting pages ──────────────────────────
   // NOTE: brand names (paypal, ebay, amazon) are intentionally removed here —
@@ -451,12 +481,26 @@ var PhishGuard = (function () {
     return [...found];
   }
 
-  // Page claims to be a brand (title/logo) and asks for a password, but the
-  // domain is not that brand's. Returns a finding or null.
+  // What a page asks for, from the content script: password and wallet recovery
+  // phrase are what phishing is after; a card number or a sign-in email step on
+  // a page claiming to be a brand is suspicious but also happens on shops and
+  // resellers, so it only warns.
+  const FIELD_NAMES = {
+    password: 'a password', seed: 'a wallet recovery phrase', card: 'card details', email_signin: 'a sign-in email',
+  };
+  function claimFields(claims) {
+    const fields = new Set(claims?.fields || []);
+    if (claims?.hasPassword) fields.add('password');
+    return [...fields].filter(f => f in FIELD_NAMES);
+  }
+
+  // Page claims to be a brand (title/logo) and asks for something sensitive, but
+  // the domain is not that brand's. Returns a finding or null.
   function checkBrandClaims(urlStr, claims) {
     let url;
     try { url = new URL(urlStr); } catch { return null; }
-    if (!claims || !claims.hasPassword) return null;
+    const fields = claimFields(claims);
+    if (fields.length === 0) return null;
     const hostname = url.hostname.toLowerCase();
     if (isTrustedHost(hostname)) return null;
     const tokens = extractBaseDomain(hostname).split(/[^a-z0-9]+/);
@@ -464,10 +508,24 @@ var PhishGuard = (function () {
       .filter(b => !tokens.includes(b));
     if (claimed.length === 0) return null;
     const brand = claimed[0];
+    const strong = fields.find(f => f === 'password' || f === 'seed');
+    const asks = FIELD_NAMES[strong || fields[0]];
     return {
-      type: 'brand_impersonation',
-      detail: `Page presents itself as ${brand} and asks for a password, but ${hostname} is not a ${brand} domain`,
-      weight: 60,
+      type: strong ? 'brand_impersonation' : 'brand_impersonation_form',
+      detail: `Page presents itself as ${brand} and asks for ${asks}, but ${hostname} is not a ${brand} domain`,
+      weight: strong ? 60 : 45,
+    };
+  }
+
+  // Real wallets never ask for the recovery phrase on a website.
+  function checkSeedPhraseRequest(urlStr, claims) {
+    let url;
+    try { url = new URL(urlStr); } catch { return null; }
+    if (!claimFields(claims).includes('seed') || isTrustedHost(url.hostname.toLowerCase())) return null;
+    return {
+      type: 'seed_phrase_request',
+      detail: 'Page asks for a wallet recovery phrase. Real wallets never ask for it on a website',
+      weight: 45,
     };
   }
 
@@ -515,6 +573,12 @@ var PhishGuard = (function () {
     // 1. Suspicious TLD
     if (SUSPICIOUS_TLDS.has(tld)) {
       add({ type: 'suspicious_tld', detail: `TLD "${tld}" is commonly abused`, weight: 25 });
+    }
+
+    // 1b. Free subdomain service (name.eu.cc)
+    const suffix2 = hostname.split('.').slice(-2).join('.');
+    if (FREE_SUBDOMAIN_SERVICES.has(suffix2) && hostname !== suffix2) {
+      add({ type: 'suspicious_tld', detail: `Free subdomain service "${suffix2}" is commonly abused`, weight: 25 });
     }
 
     // 2. IP address instead of hostname
@@ -583,7 +647,7 @@ var PhishGuard = (function () {
         const brandSkel = skeleton(brand);
         let dist = levenshtein(regSkeleton, brandSkel);
         let hit = dist === 0 && brand.length >= 3;  // paypa1, g00gle, аpple (Cyrillic)
-        if (!hit && !GENERIC_BRAND_WORDS.has(brand) && regSkeleton[0] === brandSkel[0]) {
+        if (!hit && !GENERIC_BRAND_WORDS.has(brand) && !NO_TYPO_CHECK.has(brand) && regSkeleton[0] === brandSkel[0]) {
           hit = (dist === 1 && brand.length >= 5) || (dist === 2 && brand.length >= 10);
         }
         if (hit) {
@@ -649,5 +713,166 @@ var PhishGuard = (function () {
     };
   }
 
-  return { TRUSTED_DOMAINS, FREE_HOSTING, CREDENTIAL_KEYWORDS, levenshtein, punycodeToUnicode, normaliseHomoglyphs, skeleton, extractBaseDomain, isTrustedHost, brandOnFreeHosting, brandsInText, checkBrandClaims, getRiskLevel, analyseDomain };
+  // ── Phishing feed index ───────────────────────────────────────────────────────
+  // Feeds list phishing URLs. Most hosts in them exist only for phishing, so the
+  // whole host is blocked. But PhishTank in particular is full of links on
+  // shared services (QR-code and link shorteners, form builders, file sharing,
+  // e-mail marketing), where blocking the host would block everyone's links.
+  // Those are matched by exact URL / path prefix only.
+  const SHARED_SERVICE_DOMAINS = new Set([
+    // Link shorteners, QR-code and link-in-bio services
+    'bit.ly','tinyurl.com','t.co','goo.gl','ow.ly','buff.ly','is.gd','cutt.ly','rb.gy','t.ly',
+    'shorturl.at','rebrand.ly','tiny.cc','s.id','lnkd.in','surl.li','reurl.cc','snip.ly','sc.link',
+    'qrco.de','q-r.to','ead.me','qr-codes.io','qrto.org','kaywa.me','ykm.de','flowcode.com',
+    'flow.page','scanned.page','did.li','zpr.io','linkin.bio','linqapp.com','campsite.bio',
+    'bio.site','mez.ink','hotm.art','linktr.ee','beacons.ai','wl.co','s.yam.com','href.li',
+    'disq.us','linkila.com','me-qr.com','qr.page','qrfy.com',
+    // Forms, documents, design and note tools
+    'jotform.com','hsforms.com','typeform.com','surveymonkey.com','forms.gle','mockplus.com',
+    'miricanvas.com','visme.co','evernote.com','quip.com','issuu.com','paperform.co',
+    'arcgis.com','cognitoforms.com','formstack.com','123formbuilder.com','zohopublic.com',
+    // File sharing and cloud storage (one host, everyone's files by path)
+    'box.com','sharefile.com','mediafire.com','4shared.com','wetransfer.com','archive.org',
+    'storage.googleapis.com','firebasestorage.googleapis.com','s3.amazonaws.com',
+    'digitaloceanspaces.com','backblazeb2.com','ipfs.io','cloudflare-ipfs.com',
+    'ipfs.best-practice.se','gravatar.com',
+    // E-mail marketing and link-protection redirectors
+    'campaign-archive.com','list-manage.com','rs6.net','exct.net','sfmc-marketing.com',
+    'safelinks.protection.outlook.com','protection.sophos.com','urldefense.com',
+    'mimecastprotect.com','vk.com','vkontakte.ru','bing.com',
+  ]);
+
+  const TRACKING_PARAMS = /^(utm_\w+|usp|fbclid|gclid|ref|ref_src|si|igshid|mc_cid|mc_eid)$/i;
+  // Redirect / tracking endpoints where the query string is what identifies the
+  // link (google.com/url?q=…, vk.com/away.php?to=…).
+  const QUERY_IDENTIFIED_PATHS = new Set([
+    '', '/url', '/l', '/l.php', '/away.php', '/redirect', '/ck/a', '/link', '/r', '/click',
+    '/track', '/out', '/go', '/view_email.aspx', '/index.php', '/index.html', '/amp',
+  ]);
+
+  function sharedServiceHost(host) {
+    const parts = host.split('.');
+    for (let i = 0; i < parts.length - 1; i++)
+      if (SHARED_SERVICE_DOMAINS.has(parts.slice(i).join('.'))) return true;
+    return false;
+  }
+
+  // Some feeds (PhishTank) HTML-escape URLs once or twice: "&amp;amp;" → "&"
+  function unescapeFeedUrl(line) {
+    let s = line.trim();
+    for (let i = 0; i < 3 && s.includes('&amp;'); i++) s = s.replace(/&amp;/g, '&');
+    return s;
+  }
+
+  function urlKey(u) {
+    return { host: u.hostname.toLowerCase().replace(/\.$/, ''), path: u.pathname.replace(/\/+$/, '') };
+  }
+
+  // feeds: [{ name, kind: 'urls' | 'domains', entries: [string] }]
+  // popular: Set of the most-visited registrable domains (rules/popular-domains.txt).
+  // Returns { hosts: Map(host → feed name), prefixes: Map(host → [{ path, params, feed }]) }
+  function buildFeedIndex(feeds, { popular = new Set() } = {}) {
+    const hosts = new Map();
+    const prefixes = new Map();
+    const byHost = new Map();                     // host → [{ url, feed }]
+    for (const feed of feeds) {
+      for (const raw of feed.entries || []) {
+        const line = unescapeFeedUrl(raw);
+        if (!line || line.startsWith('#')) continue;
+        if (feed.kind === 'domains') {
+          const host = line.toLowerCase();
+          if (!isTrustedHost(host) && !sharedServiceHost(host) && !popular.has(extractBaseDomain(host)))
+            hosts.set(host, feed.name);
+          continue;
+        }
+        let u;
+        try { u = new URL(line); } catch { continue; }
+        if (u.protocol !== 'http:' && u.protocol !== 'https:') continue;
+        const { host } = urlKey(u);
+        const list = byHost.get(host) || [];
+        list.push({ u, feed: feed.name });
+        byHost.set(host, list);
+      }
+    }
+    for (const [host, list] of byHost) {
+      // A host with many different listed URLs is a service, not a phishing site
+      // (qrco.de/abc, qrco.de/xyz…); government and university sites listed are
+      // compromised, not malicious as a whole.
+      const distinct = new Set(list.map(e => e.u.pathname + e.u.search)).size;
+      const service = isTrustedHost(host) || sharedServiceHost(host) || distinct >= 5 ||
+        popular.has(extractBaseDomain(host)) ||
+        /\.(gov|edu|mil)(\.[a-z]{2})?$|\.(ac|gouv|gob|go)\.[a-z]{2}$/.test(host);
+      // Otherwise block the whole host when the feed lists its home page, or when
+      // it is throwaway: a raw IP or a user site on a free hosting platform.
+      // Any other site (google.it, kakaku.com… abused for one redirect link) is
+      // only blocked for the listed links.
+      if (!service) {
+        const root = list.some(({ u }) => urlKey(u).path === '' && !u.search);
+        const platform = extractBaseDomain(host).split('.').slice(-2).join('.');
+        const throwaway = /^\d{1,3}(\.\d{1,3}){3}$/.test(host) || host.startsWith('[') ||
+          (FREE_HOSTING.has(platform) && host !== platform);
+        if (root || throwaway) { hosts.set(host, list[0].feed); continue; }
+      }
+      // A path listed once is identified by itself (qrco.de/beDprM?junk); the
+      // query only counts on redirect endpoints or paths listed several times.
+      const pathCount = new Map();
+      for (const { u } of list) { const k = urlKey(u).path; pathCount.set(k, (pathCount.get(k) || 0) + 1); }
+      const out = [];
+      for (const { u, feed } of list) {
+        const { path } = urlKey(u);
+        const byQuery = QUERY_IDENTIFIED_PATHS.has(path.toLowerCase()) || pathCount.get(path) > 1;
+        const params = byQuery ? [...u.searchParams].filter(([k]) => !TRACKING_PARAMS.test(k)) : [];
+        if (byQuery && params.length === 0) continue;      // the bare service home page
+        out.push({ path, params, feed });
+      }
+      if (out.length) prefixes.set(host, out);
+    }
+    return { hosts, prefixes };
+  }
+
+  // Returns { feed, byUrl } or null
+  function matchFeed(index, urlStr) {
+    let u;
+    try { u = new URL(urlStr); } catch { return null; }
+    const { host, path } = urlKey(u);
+    const entries = index.prefixes.get(host);
+    if (entries) {
+      const hit = entries.find(e =>
+        (path === e.path || path.startsWith(e.path + '/')) &&
+        e.params.every(([k, v]) => u.searchParams.getAll(k).includes(v)));
+      if (hit) return { feed: hit.feed, byUrl: true };
+    }
+    // Exact host, or any parent domain listed in the feed
+    const parts = host.split('.');
+    for (let i = 0; i < parts.length - 1; i++) {
+      const name = index.hosts.get(parts.slice(i).join('.'));
+      if (name) return { feed: name, byUrl: false };
+    }
+    return null;
+  }
+
+  // PhishTank "online-valid.csv": phish_id,url,phish_detail_url,… → [url]
+  function parsePhishTankCsv(text) {
+    const urls = [];
+    for (const line of String(text).split('\n')) {
+      if (!line || line.startsWith('phish_id,')) continue;
+      let i = line.indexOf(',');
+      if (i < 0) continue;
+      i++;
+      let url = '';
+      if (line[i] === '"') {                       // quoted field, "" = literal quote
+        for (i++; i < line.length; i++) {
+          if (line[i] === '"') { if (line[i + 1] === '"') { url += '"'; i++; } else break; }
+          else url += line[i];
+        }
+      } else {
+        const end = line.indexOf(',', i);
+        url = line.slice(i, end < 0 ? undefined : end);
+      }
+      if (url) urls.push(url.trim());
+    }
+    return urls;
+  }
+
+  return { TRUSTED_DOMAINS, FREE_HOSTING, CREDENTIAL_KEYWORDS, levenshtein, punycodeToUnicode, normaliseHomoglyphs, skeleton, extractBaseDomain, isTrustedHost, brandOnFreeHosting, brandsInText, checkBrandClaims, checkSeedPhraseRequest, getRiskLevel, analyseDomain, SHARED_SERVICE_DOMAINS, buildFeedIndex, matchFeed, parsePhishTankCsv };
 })();

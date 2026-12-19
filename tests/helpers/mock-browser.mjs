@@ -65,10 +65,15 @@ export function createMockBrowser({ manifestVersion = 3, feeds = {} } = {}) {
   const fetchMock = async (url, opts = {}) => {
     fetches.push({ url, opts });
     const body = Object.entries(feeds).find(([k]) => url.includes(k))?.[1];
-    if (body == null) return { ok: false, status: 404, headers: { get: () => null }, text: async () => '' };
+    const empty = { text: async () => '', arrayBuffer: async () => new ArrayBuffer(0) };
+    if (body == null) return { ok: false, status: 404, headers: { get: () => null }, ...empty };
     const etag = '"v1"';
-    if (opts.headers?.['If-None-Match'] === etag) return { ok: false, status: 304, headers: { get: () => etag }, text: async () => '' };
-    return { ok: true, status: 200, headers: { get: (h) => (h.toLowerCase() === 'etag' ? etag : null) }, text: async () => body };
+    if (opts.headers?.['If-None-Match'] === etag) return { ok: false, status: 304, headers: { get: () => etag }, ...empty };
+    // body: a string, or bytes (e.g. a gzip file)
+    const bytes = typeof body === 'string' ? new TextEncoder().encode(body) : new Uint8Array(body);
+    return { ok: true, status: 200, headers: { get: (h) => (h.toLowerCase() === 'etag' ? etag : null) },
+      text: async () => new TextDecoder().decode(bytes),
+      arrayBuffer: async () => bytes.slice().buffer };
   };
 
   // Send a runtime message the way a content script / popup would

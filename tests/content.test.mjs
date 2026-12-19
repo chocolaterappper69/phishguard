@@ -108,6 +108,31 @@ for (const source of ['mv3', 'mv2']) {
     assert.deepEqual([...claims[0].claims.logos], ['PayPal paypal-logo.svg']);   // SSO button logo ignored
   });
 
+  test(`[${source}] page claims are sent for card, sign-in email and recovery phrase forms`, { skip }, async () => {
+    const fieldsOf = (sent) => sent.filter(m => m.type === 'PAGE_CLAIMS').flatMap(m => [...m.claims.fields]);
+    const card = await runPage(`<form><input name="cardnumber" autocomplete="cc-number"><input name="cvc"><button>Pay</button></form>`,
+      { source, head: '<title>Netflix – Update payment</title>' });
+    assert.deepEqual(fieldsOf(card.sent), ['card']);
+    const email = await runPage(`<form><input type="email" name="loginfmt" placeholder="Email, phone, or Skype"><input type="submit" value="Next"></form>`,
+      { source, head: '<title>Sign in to your Microsoft account</title>' });
+    assert.deepEqual(fieldsOf(email.sent), ['email_signin']);
+    const seed = await runPage(`<h1>Restore your wallet</h1><p>Enter your 12-word recovery phrase</p><form><textarea name="words"></textarea><button>Import</button></form>`,
+      { source, head: '<title>MetaMask</title>' });
+    assert.deepEqual(fieldsOf(seed.sent), ['seed']);
+    const words = await runPage(`<p>Enter your secret recovery phrase</p><form>${Array.from({ length: 12 }, (_, i) => `<input type="text" name="w${i}">`).join('')}</form>`,
+      { source });
+    assert.deepEqual(fieldsOf(words.sent), ['seed']);
+  });
+
+  test(`[${source}] newsletter, search and comment forms send no page claims`, { skip }, async () => {
+    const { sent } = await runPage(`
+      <form><input type="email" name="email" placeholder="Your email"><button>Subscribe</button></form>
+      <form><input type="text" name="q" placeholder="Search"><button>Search</button></form>
+      <form><textarea name="comment"></textarea><input name="author"><button>Post comment</button></form>
+      <p>Never share your seed phrase with anyone.</p>`, { source, head: '<title>PayPal fees explained</title>' });
+    assert.equal(sent.filter(m => m.type === 'PAGE_CLAIMS').length, 0);
+  });
+
   test(`[${source}] no password field → no page claims sent`, { skip }, async () => {
     const { sent } = await runPage('<p>Pay with PayPal at checkout</p>', { source, head: '<title>PayPal</title>' });
     assert.equal(sent.filter(m => m.type === 'PAGE_CLAIMS').length, 0);

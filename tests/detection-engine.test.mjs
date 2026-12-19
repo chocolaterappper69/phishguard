@@ -28,6 +28,9 @@ const LEGIT = [
   'https://news.ycombinator.com', 'https://www.wikipedia.org', 'https://en.wikipedia.org/wiki/Phishing',
   'https://stackoverflow.com/questions', 'https://www.nytimes.com', 'https://www.bbc.co.uk/news',
   'https://www.theguardian.com', 'https://www.example.com', 'https://docs.python.org/3/',
+  // One letter from brands added after the PhishTank test (optus, inpost, wetransfer)
+  'https://www.optum.com', 'https://www.ilpost.it', 'https://wmtransfer.com',
+  'https://allegro.pl/oferta/123', 'https://allegrolokalnie.pl', 'https://www.xfinity.com',
   'https://developer.mozilla.org', 'https://www.mozilla.org', 'https://medium.com', 'https://www.bing.com',
   'https://duckduckgo.com', 'https://www.cnn.com', 'https://www.espn.com', 'https://www.imdb.com',
   'https://www.quora.com', 'https://www.w3schools.com', 'https://openai.com', 'https://www.anthropic.com',
@@ -100,6 +103,17 @@ const PHISH = [
   ['https://paypal-resolution-center.000webhostapp.com', 'danger', 'brand_on_free_hosting'],
   ['https://netflix-clone-billing-update.netlify.app', 'danger', 'brand_on_free_hosting'],
   ['https://metamask.io-1s2r12.alternativa3d.com.br', 'warning', 'brand_in_subdomain'],
+  // Patterns from the PhishTank test (2026-12)
+  ['http://allegrolokalnie.pl-oferta847583.sbs/amd-ryzen-7/18795', 'danger', 'brand_in_subdomain'],
+  ['https://allegro.2301200ho55433.lat/oferta/playstation-5', 'danger', 'brand_in_subdomain'],
+  ['https://allegro.allegrolokalnie.xyz/bosch', 'danger', 'brand_in_subdomain'],
+  ['https://bradesco.segurancaempresaweb.click/', 'danger', 'brand_in_subdomain'],
+  ['https://xfinityteamhelper.weebly.com/', 'danger', 'brand_on_free_hosting'],
+  ['https://socgen-os3p.bolt.host/index.html', 'danger', 'brand_on_free_hosting'],
+  ['https://autho-facebook-appp.start.page/', 'danger', 'brand_on_free_hosting'],
+  ['https://smbc-nuzza.ccwu.cc/notice', 'danger', 'brand_on_free_hosting'],
+  ['https://empresasbifpe.sbs/', 'low', 'suspicious_tld'],
+  ['https://random-shop-91.eu.cc/', 'low', 'suspicious_tld'],
 ];
 
 for (const [name, eng] of Object.entries(ENGINES)) {
@@ -166,3 +180,82 @@ test('MV2 and MV3 engines give identical results', () => {
     assert.deepEqual(JSON.parse(JSON.stringify(ENGINES.mv2.analyseDomain(url))),
                      JSON.parse(JSON.stringify(engine.analyseDomain(url))), url);
 });
+
+// ── Feed index (PhishTank / OpenPhish matching) ──────────────────────────────
+for (const [name, eng] of Object.entries(ENGINES)) {
+  test(`[${name}] feed index: phishing hosts blocked whole, shared services by exact link`, () => {
+    const idx = eng.buildFeedIndex([{ name: 'PhishTank', kind: 'urls', entries: [
+      'https://evil-login.example/',
+      'https://paypal-verify.weebly.com/login.php',
+      'https://hacked-blog.example/wp-includes/x/login.php',
+      'https://qrco.de/beDprM?ikanikan',
+      'https://bit.ly/3RiBEAZ',
+      'https://bit.ly/',
+      'https://docs.google.com/forms/d/e/abc/viewform?usp=sf_link',
+      'https://us2.campaign-archive.com/?u=111&amp;amp;id=222',
+      'https://www.dropbox.com/scl/fi/56eh/Optus.paper?rlkey=yzo&amp;dl=0',
+      'https://dept.state.gov/wp-content/x/login.html',
+      ...['a1', 'b2', 'c3', 'd4', 'e5'].map(c => `https://new-qr-service.example/${c}`),
+    ] }]);
+    const hit = (u) => !!eng.matchFeed(idx, u);
+    assert.ok(hit('https://evil-login.example/other/page'));          // home page listed: whole host
+    assert.ok(hit('http://cdn.evil-login.example/'));                  // subdomain of listed host
+    assert.ok(hit('https://paypal-verify.weebly.com/'));               // free hosting user site: whole host
+    assert.ok(hit('https://hacked-blog.example/wp-includes/x/login.php'));
+    assert.ok(!hit('https://hacked-blog.example/'));                    // hacked site: listed link only
+    assert.ok(hit('https://qrco.de/beDprM'));
+    assert.ok(!hit('https://qrco.de/beDprMx'));                        // a different short link
+    assert.ok(!hit('https://qrco.de/other'));
+    assert.ok(hit('https://bit.ly/3RiBEAZ'));
+    assert.ok(!hit('https://bit.ly/'));                                 // bare home page ignored
+    assert.ok(!hit('https://bit.ly/abc'));
+    assert.ok(hit('https://docs.google.com/forms/d/e/abc/viewform'));   // tracking param ignored
+    assert.ok(!hit('https://docs.google.com/forms/d/e/xyz/viewform'));
+    assert.ok(hit('https://us2.campaign-archive.com/?u=111&id=222'));   // &amp; unescaped
+    assert.ok(!hit('https://us2.campaign-archive.com/?u=111&id=999'));
+    assert.ok(hit('https://www.dropbox.com/scl/fi/56eh/Optus.paper?rlkey=yzo&dl=0'));
+    assert.ok(!hit('https://www.dropbox.com/scl/fi/other/file?rlkey=abc'));
+    assert.ok(hit('https://dept.state.gov/wp-content/x/login.html'));   // hacked .gov: by path
+    assert.ok(!hit('https://dept.state.gov/'));
+    assert.ok(hit('https://new-qr-service.example/c3'));                // 5+ links: treated as a service
+    assert.ok(!hit('https://new-qr-service.example/zz'));
+  });
+
+  test(`[${name}] feed index: domain feeds skip shared services`, () => {
+    const idx = eng.buildFeedIndex([{ name: 'DB', kind: 'domains', entries: ['gravatar.com', 'bad-domain.example', 'paypal.com'] }]);
+    assert.ok(eng.matchFeed(idx, 'https://bad-domain.example/'));
+    assert.equal(eng.matchFeed(idx, 'https://en.gravatar.com/'), null);
+    assert.equal(eng.matchFeed(idx, 'https://www.paypal.com/'), null);
+  });
+
+  test(`[${name}] feed index: popular sites are only blocked for the listed links`, () => {
+    const idx = eng.buildFeedIndex([{ name: 'PT', kind: 'urls', entries: [
+      'https://www.bk.mufg.jp/', 'https://www.google.it/url?q=https://evil.example', 'https://shop.example/' ] }],
+    { popular: new Set(['mufg.jp', 'google.it']) });
+    assert.equal(eng.matchFeed(idx, 'https://www.bk.mufg.jp/'), null);
+    assert.equal(eng.matchFeed(idx, 'https://www.google.it/'), null);
+    assert.ok(eng.matchFeed(idx, 'https://www.google.it/url?q=https://evil.example'));
+    assert.ok(eng.matchFeed(idx, 'https://shop.example/anything'));
+  });
+
+  test(`[${name}] brand claims with card, sign-in email and recovery phrase fields`, () => {
+    const card = eng.checkBrandClaims('https://billing-help.example/', { fields: ['card'], title: 'Netflix' });
+    assert.equal(card?.type, 'brand_impersonation_form');
+    assert.equal(card?.weight, 45);
+    assert.equal(eng.checkBrandClaims('https://login-step.example/', { fields: ['email_signin'], title: 'Sign in to your Microsoft account' })?.weight, 45);
+    assert.equal(eng.checkBrandClaims('https://restore.example/', { fields: ['seed'], title: 'MetaMask' })?.type, 'brand_impersonation');
+    assert.equal(eng.checkBrandClaims('https://www.netflix.com/', { fields: ['card'], title: 'Netflix' }), null);
+    assert.equal(eng.checkBrandClaims('https://shop.example/', { fields: ['card'], title: 'Checkout – Shop' }), null);
+    assert.equal(eng.checkBrandClaims('https://shop.example/', { fields: [], title: 'Netflix' }), null);
+    assert.equal(eng.checkSeedPhraseRequest('https://restore.example/', { fields: ['seed'] })?.type, 'seed_phrase_request');
+    assert.equal(eng.checkSeedPhraseRequest('https://restore.example/', { fields: ['card'] }), null);
+    assert.equal(eng.checkSeedPhraseRequest('https://metamask.io/', { fields: ['seed'] }), null);
+  });
+
+  test(`[${name}] PhishTank CSV parsing`, () => {
+    const csv = 'phish_id,url,phish_detail_url,submission_time,verified,verification_time,online,target\n' +
+      '1,https://a.example/x,http://www.phishtank.com/phish_detail.php?phish_id=1,2026-12-18T21:00:18+00:00,yes,2026-12-18T21:11:59+00:00,yes,Other\n' +
+      '2,"https://b.example/?a=1,2&q=""x""",http://www.phishtank.com/phish_detail.php?phish_id=2,t,yes,t,yes,Allegro\n';
+    assert.deepEqual([...eng.parsePhishTankCsv(csv)], ['https://a.example/x', 'https://b.example/?a=1,2&q="x"']);
+  });
+}
