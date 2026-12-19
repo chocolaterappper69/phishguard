@@ -172,13 +172,61 @@
   }
 
   // ── Page claims (brand impersonation check) ───────────────────────────────
-  // Sends what the page says it is (title, site name, logo) to the background
-  // once a password field appears; the background compares it with the domain.
-  let claimsSent = false;
+  // Sends what the page says it is (title, site name, logo) and which sensitive
+  // fields it asks for to the background; the background compares the claimed
+  // brand with the domain. Phishing pages often skip the password: they ask for
+  // an email first ("Next"), a card number, or a crypto wallet recovery phrase.
+  const CARD_FIELD_RE = /(^|[^a-z])(card.?(num(ber)?|no)|cc.?(num(ber)?|no)|cvv2?|cvc|csc|security.?code)([^a-z]|$)/i;
+  const SEED_TEXT_RE = /\b(seed|recovery|secret|mnemonic|backup|wallet)\s+(phrase|words)\b|\b(12|24)[- ]word\b|\bprivate key\b/i;
+  const SIGNIN_BUTTON_RE = /^\s*(next|continue|sign ?in|log ?in|verify|submit)\b/i;
+
+  function fieldHint(el) {
+    const label = el.id ? document.querySelector(`label[for="${CSS.escape(el.id)}"]`)?.textContent : '';
+    return [el.name, el.id, el.getAttribute('placeholder'), el.getAttribute('aria-label'),
+            el.closest('label')?.textContent, label].filter(Boolean).join(' ');
+  }
+
+  function sensitiveFields() {
+    const kinds = new Set();
+    if (document.querySelector('input[type="password"]')) kinds.add('password');
+
+    const inputs = Array.from(document.querySelectorAll('input, textarea'))
+      .filter(el => !['hidden', 'submit', 'button', 'checkbox', 'radio', 'image'].includes(el.type));
+    if (inputs.some(el => /\bcc-(number|csc)\b/.test(el.getAttribute('autocomplete') || '') ||
+                          CARD_FIELD_RE.test(fieldHint(el)))) kinds.add('card');
+
+    // Recovery phrase: a field named for it, a text box next to text asking for
+    // one (not a comment box under an article about wallets), or 12+ word boxes
+    const textOf = (el) => (el?.innerText || el?.textContent || '').slice(0, 20000);
+    const textFields = inputs.filter(el => el.tagName === 'TEXTAREA' || ['text', ''].includes(el.type));
+    const seedBox = textFields.some(el => {
+      const hint = fieldHint(el);
+      if (SEED_TEXT_RE.test(hint)) return true;
+      if (el.tagName !== 'TEXTAREA' || /comment|message|reply|review|feedback|note|bio|description|post/i.test(hint)) return false;
+      return SEED_TEXT_RE.test(textOf(el.form?.parentElement || el.parentElement).slice(0, 3000));
+    });
+    if (seedBox || (textFields.length >= 12 && SEED_TEXT_RE.test(textOf(document.body)))) kinds.add('seed');
+
+    // First step of a sign-in: one email/username box and a "Next"/"Sign in" button
+    for (const form of document.querySelectorAll('form')) {
+      const boxes = Array.from(form.querySelectorAll('input'))
+        .filter(i => ['email', 'text', 'tel', ''].includes(i.type));
+      const idBox = boxes.some(i => i.type === 'email' ||
+        /\b(username|email)\b/.test(i.getAttribute('autocomplete') || '') ||
+        /(^|[^a-z])(e-?mail|user(name)?|login|account)([^a-z]|$)/i.test(fieldHint(i)));
+      const buttons = Array.from(form.querySelectorAll('button, input[type="submit"]'))
+        .map(b => b.textContent || b.value || '');
+      if (idBox && boxes.length <= 2 && buttons.some(t => SIGNIN_BUTTON_RE.test(t))) { kinds.add('email_signin'); break; }
+    }
+    return kinds;
+  }
+
+  const sentKinds = new Set();
   function reportPageClaims() {
-    if (claimsSent || window !== window.top) return;
-    if (!document.querySelector('input[type="password"]')) return;
-    claimsSent = true;
+    if (window !== window.top) return;
+    const kinds = sensitiveFields();
+    if (![...kinds].some(k => !sentKinds.has(k))) return;      // nothing new since last time
+    kinds.forEach(k => sentKinds.add(k));
 
     const meta = (sel) => document.querySelector(sel)?.getAttribute('content') || '';
     const logos = Array.from(document.querySelectorAll('img, svg'))
@@ -198,7 +246,8 @@
     rt.sendMessage({
       type: 'PAGE_CLAIMS',
       claims: {
-        hasPassword: true,
+        hasPassword: kinds.has('password'),
+        fields: [...kinds],
         title: document.title || '',
         siteName: meta('meta[property="og:site_name"]') || meta('meta[name="application-name"]'),
         logos,

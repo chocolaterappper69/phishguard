@@ -238,6 +238,20 @@ for (const [name, eng] of Object.entries(ENGINES)) {
     assert.ok(eng.matchFeed(idx, 'https://shop.example/anything'));
   });
 
+  test(`[${name}] brand claims with card, sign-in email and recovery phrase fields`, () => {
+    const card = eng.checkBrandClaims('https://billing-help.example/', { fields: ['card'], title: 'Netflix' });
+    assert.equal(card?.type, 'brand_impersonation_form');
+    assert.equal(card?.weight, 45);
+    assert.equal(eng.checkBrandClaims('https://login-step.example/', { fields: ['email_signin'], title: 'Sign in to your Microsoft account' })?.weight, 45);
+    assert.equal(eng.checkBrandClaims('https://restore.example/', { fields: ['seed'], title: 'MetaMask' })?.type, 'brand_impersonation');
+    assert.equal(eng.checkBrandClaims('https://www.netflix.com/', { fields: ['card'], title: 'Netflix' }), null);
+    assert.equal(eng.checkBrandClaims('https://shop.example/', { fields: ['card'], title: 'Checkout – Shop' }), null);
+    assert.equal(eng.checkBrandClaims('https://shop.example/', { fields: [], title: 'Netflix' }), null);
+    assert.equal(eng.checkSeedPhraseRequest('https://restore.example/', { fields: ['seed'] })?.type, 'seed_phrase_request');
+    assert.equal(eng.checkSeedPhraseRequest('https://restore.example/', { fields: ['card'] }), null);
+    assert.equal(eng.checkSeedPhraseRequest('https://metamask.io/', { fields: ['seed'] }), null);
+  });
+
   test(`[${name}] PhishTank CSV parsing`, () => {
     const csv = 'phish_id,url,phish_detail_url,submission_time,verified,verification_time,online,target\n' +
       '1,https://a.example/x,http://www.phishtank.com/phish_detail.php?phish_id=1,2026-12-18T21:00:18+00:00,yes,2026-12-18T21:11:59+00:00,yes,Other\n' +

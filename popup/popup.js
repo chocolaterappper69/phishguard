@@ -37,6 +37,8 @@ const FINDING_ICONS = {
   known_phishing:         '⛔',
   brand_on_free_hosting:  '🏷️',
   brand_impersonation:    '🎭',
+  brand_impersonation_form:'🎭',
+  seed_phrase_request:    '🌱',
   fake_security_overlay:  '🖥️',
   focus_hijack:           '👆',
 };

@@ -2,7 +2,7 @@
 // Chrome (MV3) entry point. service-worker-mv2.js is generated from this file
 // for Firefox, so keep every chrome.* call promise-based (no callbacks).
 import {
-  analyseDomain, getRiskLevel, isTrustedHost, extractBaseDomain, checkBrandClaims,
+  analyseDomain, getRiskLevel, isTrustedHost, extractBaseDomain, checkBrandClaims, checkSeedPhraseRequest,
   buildFeedIndex, matchFeed, parsePhishTankCsv,
 } from './detection-engine.js';
 
@@ -459,11 +459,13 @@ async function handleMessage(msg, sender) {
     }
 
     case 'PAGE_CLAIMS': {
-      // Page title/logo claims a brand and the page asks for a password
+      // Page title/logo claims a brand and the page asks for a password, card,
+      // sign-in email or wallet recovery phrase
       if (!senderTabId) return { ok: false };
-      const finding = checkBrandClaims(sender.tab?.url || sender.url || '', msg.claims);
-      if (finding) recordFinding(senderTabId, sender.tab?.url, finding);
-      return { ok: true, flagged: !!finding };
+      const pageUrl = sender.tab?.url || sender.url || '';
+      const found = [checkBrandClaims(pageUrl, msg.claims), checkSeedPhraseRequest(pageUrl, msg.claims)].filter(Boolean);
+      for (const finding of found) recordFinding(senderTabId, sender.tab?.url, finding);
+      return { ok: true, flagged: found.length > 0 };
     }
 
     case 'GET_VERDICT':   // warning page asks why a URL was blocked

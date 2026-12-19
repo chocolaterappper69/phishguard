@@ -105,7 +105,7 @@ var PhishGuard = (function () {
     "razorpay.com","payu.com","billdesk.com","ccavenue.com",
 
     // ── Official alternate domains of brands above ──────────────────────────
-    "deutsche-bank.de","db.com","microsoftonline.com","sharepoint.com","onedrive.com",
+    "deutsche-bank.de","db.com","microsoftonline.com","microsoftonline-p.com","sharepoint.com","onedrive.com",
     "office365.com","americanexpress.com","venmo.com","cash.app","robinhood.com","wise.com",
 
     // ── Crypto wallets & DeFi (heavily phished) ──────────────────────────────
@@ -481,12 +481,26 @@ var PhishGuard = (function () {
     return [...found];
   }
 
-  // Page claims to be a brand (title/logo) and asks for a password, but the
-  // domain is not that brand's. Returns a finding or null.
+  // What a page asks for, from the content script: password and wallet recovery
+  // phrase are what phishing is after; a card number or a sign-in email step on
+  // a page claiming to be a brand is suspicious but also happens on shops and
+  // resellers, so it only warns.
+  const FIELD_NAMES = {
+    password: 'a password', seed: 'a wallet recovery phrase', card: 'card details', email_signin: 'a sign-in email',
+  };
+  function claimFields(claims) {
+    const fields = new Set(claims?.fields || []);
+    if (claims?.hasPassword) fields.add('password');
+    return [...fields].filter(f => f in FIELD_NAMES);
+  }
+
+  // Page claims to be a brand (title/logo) and asks for something sensitive, but
+  // the domain is not that brand's. Returns a finding or null.
   function checkBrandClaims(urlStr, claims) {
     let url;
     try { url = new URL(urlStr); } catch { return null; }
-    if (!claims || !claims.hasPassword) return null;
+    const fields = claimFields(claims);
+    if (fields.length === 0) return null;
     const hostname = url.hostname.toLowerCase();
     if (isTrustedHost(hostname)) return null;
     const tokens = extractBaseDomain(hostname).split(/[^a-z0-9]+/);
@@ -494,10 +508,24 @@ var PhishGuard = (function () {
       .filter(b => !tokens.includes(b));
     if (claimed.length === 0) return null;
     const brand = claimed[0];
+    const strong = fields.find(f => f === 'password' || f === 'seed');
+    const asks = FIELD_NAMES[strong || fields[0]];
     return {
-      type: 'brand_impersonation',
-      detail: `Page presents itself as ${brand} and asks for a password, but ${hostname} is not a ${brand} domain`,
-      weight: 60,
+      type: strong ? 'brand_impersonation' : 'brand_impersonation_form',
+      detail: `Page presents itself as ${brand} and asks for ${asks}, but ${hostname} is not a ${brand} domain`,
+      weight: strong ? 60 : 45,
+    };
+  }
+
+  // Real wallets never ask for the recovery phrase on a website.
+  function checkSeedPhraseRequest(urlStr, claims) {
+    let url;
+    try { url = new URL(urlStr); } catch { return null; }
+    if (!claimFields(claims).includes('seed') || isTrustedHost(url.hostname.toLowerCase())) return null;
+    return {
+      type: 'seed_phrase_request',
+      detail: 'Page asks for a wallet recovery phrase. Real wallets never ask for it on a website',
+      weight: 45,
     };
   }
 
@@ -846,5 +874,5 @@ var PhishGuard = (function () {
     return urls;
   }
 
-  return { TRUSTED_DOMAINS, FREE_HOSTING, CREDENTIAL_KEYWORDS, levenshtein, punycodeToUnicode, normaliseHomoglyphs, skeleton, extractBaseDomain, isTrustedHost, brandOnFreeHosting, brandsInText, checkBrandClaims, getRiskLevel, analyseDomain, SHARED_SERVICE_DOMAINS, buildFeedIndex, matchFeed, parsePhishTankCsv };
+  return { TRUSTED_DOMAINS, FREE_HOSTING, CREDENTIAL_KEYWORDS, levenshtein, punycodeToUnicode, normaliseHomoglyphs, skeleton, extractBaseDomain, isTrustedHost, brandOnFreeHosting, brandsInText, checkBrandClaims, checkSeedPhraseRequest, getRiskLevel, analyseDomain, SHARED_SERVICE_DOMAINS, buildFeedIndex, matchFeed, parsePhishTankCsv };
 })();

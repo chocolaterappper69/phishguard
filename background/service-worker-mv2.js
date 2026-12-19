@@ -13,7 +13,7 @@
     };
   })();
 
-  const { analyseDomain, getRiskLevel, isTrustedHost, extractBaseDomain, checkBrandClaims, buildFeedIndex, matchFeed, parsePhishTankCsv } = PhishGuard;
+  const { analyseDomain, getRiskLevel, isTrustedHost, extractBaseDomain, checkBrandClaims, checkSeedPhraseRequest, buildFeedIndex, matchFeed, parsePhishTankCsv } = PhishGuard;
 
   const IS_MV2 = chrome.runtime.getManifest().manifest_version === 2;
 
@@ -468,11 +468,13 @@
       }
 
       case 'PAGE_CLAIMS': {
-        // Page title/logo claims a brand and the page asks for a password
+        // Page title/logo claims a brand and the page asks for a password, card,
+        // sign-in email or wallet recovery phrase
         if (!senderTabId) return { ok: false };
-        const finding = checkBrandClaims(sender.tab?.url || sender.url || '', msg.claims);
-        if (finding) recordFinding(senderTabId, sender.tab?.url, finding);
-        return { ok: true, flagged: !!finding };
+        const pageUrl = sender.tab?.url || sender.url || '';
+        const found = [checkBrandClaims(pageUrl, msg.claims), checkSeedPhraseRequest(pageUrl, msg.claims)].filter(Boolean);
+        for (const finding of found) recordFinding(senderTabId, sender.tab?.url, finding);
+        return { ok: true, flagged: found.length > 0 };
       }
 
       case 'GET_VERDICT':   // warning page asks why a URL was blocked

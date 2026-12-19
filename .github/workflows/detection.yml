@@ -1,0 +1,28 @@
+name: Detection check
+
+# Weekly: how much live phishing (PhishTank, OpenPhish) the rules catch, and
+# whether popular sites get false alarms. Results are in the run's summary.
+on:
+  schedule:
+    - cron: '0 6 * * 1'   # Mondays 06:00 UTC
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  measure:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 24
+      - name: Measure detection rate
+        run: node tools/measure-detection.mjs --out detection-results.json
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: detection-results
+          path: detection-results.json
+          if-no-files-found: ignore

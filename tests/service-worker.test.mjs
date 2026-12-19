@@ -229,6 +229,25 @@ test('brand claims on the brand\'s own or unrelated sites are fine', async () =>
   }
 });
 
+test('page asking for a wallet recovery phrase under a brand name is dangerous', async () => {
+  const url = 'https://wallet-sync-4410.example/';
+  const tab = await navigate([url]);
+  const r = await m.sendMessage({ type: 'PAGE_CLAIMS', claims: { hasPassword: false, fields: ['seed'], title: 'MetaMask – Restore', logos: [] } },
+    { tab: { id: tab, url } });
+  assert.equal(r.flagged, true);
+  const a = await getAnalysis(tab);
+  assert.ok(a.findings.some(f => f.type === 'seed_phrase_request'));
+  assert.equal(a.riskLevel, 'danger');
+});
+
+test('sign-in email step under a brand name warns but does not block', async () => {
+  const url = 'https://portal-access-88.example/';
+  const tab = await navigate([url]);
+  await m.sendMessage({ type: 'PAGE_CLAIMS', claims: { fields: ['email_signin'], title: 'Sign in to your Microsoft account', logos: [] } },
+    { tab: { id: tab, url } });
+  assert.equal((await getAnalysis(tab)).riskLevel, 'warning');
+});
+
 // ── 3. Results survive the service worker being stopped ───────────────────────
 test('tab results survive a service worker restart', async () => {
   const tab = await navigate(['https://paypal-login.tk/']);
