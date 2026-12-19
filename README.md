@@ -23,8 +23,8 @@ A phishing detector browser extension for Chrome and Firefox. It checks the addr
 Each page you visit goes through up to four checks. Every finding adds points to a 0 to 100 risk score (see [Risk Scoring](#risk-scoring)).
 
 1. **The address, before the page loads.** As soon as the browser starts navigating, the background script scores the URL:
-   lookalike spellings of 277 trusted domains (edit distance, homoglyphs such as Cyrillic `а`, punycode), brand names used on someone else's domain (`paypal.com.account-verify.xyz`), brand names on free hosting (`metamask-restore.pages.dev`), raw IP addresses, commonly abused TLDs and login-style keywords.
-2. **A phishing feed.** The [OpenPhish community feed](https://github.com/openphish/public_feed) is downloaded on startup and every hour. Any site on it scores 100. A much larger list ([Phishing.Database](https://github.com/mitchellkrogza/Phishing.Database), ~400k domains) can be turned on in Settings.
+   lookalike spellings of 301 trusted domains (edit distance, homoglyphs such as Cyrillic `а`, punycode), brand names used on someone else's domain (`paypal.com.account-verify.xyz`), brand names on free hosting (`metamask-restore.pages.dev`), raw IP addresses, commonly abused TLDs and login-style keywords.
+2. **Phishing feeds.** [PhishTank](https://phishtank.org)'s list of verified, still-online phishing URLs (~40k) is downloaded every 6 hours, and the [OpenPhish community feed](https://github.com/openphish/public_feed) every hour. Any site on them scores 100. A much larger list ([Phishing.Database](https://github.com/mitchellkrogza/Phishing.Database), ~400k domains) can be turned on in Settings.
 3. **Blocking.** If the address alone scores 60 or more, or the site is on a feed, the tab is sent to a full-page warning instead. Firefox cancels the request before it is sent. Chrome switches the tab as navigation starts, so the page never renders. "Open it anyway" adds the site to your trusted list.
 4. **The page, after it loads.** A content script looks at password forms: forms that post to another domain, HTTP forms on HTTPS pages, and pages whose title or logo claims to be a brand (for example "PayPal") while asking for a password on a different domain. It also watches for credentials sent to another site with `fetch`/XHR, and for fake full-screen "security warning" overlays. These findings show a banner at the top of the page and update the popup.
 
@@ -40,10 +40,15 @@ Measured with the scripts used during development (not part of this repo):
 |---|---|
 | Top 10,000 websites flagged as Warning or Danger | 2 (0.02%), down from 65% before the false-positive fix |
 | 1,496 real developer sites on github.io, vercel.app, netlify.app, pages.dev marked Danger | 2 (0.13%) |
+| 500 random live PhishTank URLs, default settings | 96.8% (the feed lists them; see below) |
+| 500 random live PhishTank URLs, by address alone (fresh holdout sample) | 10.6% |
+| 500 newest PhishTank URLs, by address alone | 25.6% |
+| OpenPhish URLs (300) flagged by address alone | 12% |
 | Phishing.Database sample (5,000 domains) flagged by address alone | 9.8% (5.4% blocked before load) |
-| OpenPhish hosts (272) flagged by address alone | 11% |
-| Sites on the enabled feed | blocked |
-| Automated tests | 133, all passing |
+| Top 10,000 home pages matched by the PhishTank + OpenPhish feeds | 0 |
+| Automated tests | 164, all passing |
+
+The PhishTank numbers with the feed on are high because the test URLs come from the same list. They show the feed is wired up and matched correctly, not how fast new phishing is caught: PhishTank verifies a report in about 10 minutes (median), and PhishGuard picks it up at the next 6-hourly download. The "address alone" rows are the honest number for a site that is on no list yet.
 
 ---
 
@@ -52,7 +57,8 @@ Measured with the scripts used during development (not part of this repo):
 Be clear about what this extension can and can't do:
 
 - **Address checks miss most phishing.** About 90% of phishing sites use random, newly registered or hacked domains that look perfectly normal, such as a parcel-tracking name or a page hidden inside a hacked small-business website. Nothing in the address gives them away.
-- **The feed is small.** The free OpenPhish feed lists a few hundred live URLs at a time. Google Safe Browsing and commercial products track millions of sites, get new ones within minutes, and share data across many users. PhishGuard can't do that.
+- **The feeds lag and have gaps.** PhishTank (~40k URLs) and OpenPhish (~300) only list what volunteers have reported and verified, and PhishGuard downloads PhishTank every 6 hours (its free download is limited to about one per hour per IP). Google Safe Browsing and commercial products track millions of sites, get new ones within minutes, and share data across many users. PhishGuard can't do that.
+- **PhishTank has some wrong entries.** It lists a few real home pages (for example kakaku.com and a bank's home page) because a redirect on them was abused once. Sites in the bundled list of the 50,000 most-visited domains, and shared services such as link shorteners, are therefore only blocked for the exact listed link, never as a whole.
 - **The page check only runs after the page loads**, and only when the page has a password field. A phishing page that asks for a card number or a crypto seed phrase on its first screen isn't covered by that check.
 - **The trusted-domain list is hand-written.** A lookalike of a brand that isn't on the list is only caught by the other checks.
 - **Some false positives remain**, for example real sites whose names are one letter away from a big brand. "This is a site I trust" in the popup fixes them one by one.
@@ -76,7 +82,7 @@ For comparison: Safe Browsing (built into Chrome, Firefox, Safari and Edge), Mic
 | **Cross-domain POST** | Detects XHR/fetch credential exfiltration mid-page |
 | **Page heuristics** | Fullscreen fake "security warning" overlays, focus-hijack attacks |
 | **Declarative block rules** | Network-level blocks for known typosquat patterns |
-| **Phishing feed** | Live phishing sites from the OpenPhish community feed, refreshed hourly (optional: Phishing.Database, ~400k domains) |
+| **Phishing feeds** | Verified live phishing URLs from PhishTank (every 6 hours) and OpenPhish (hourly); optional: Phishing.Database, ~400k domains |
 | **Brand on free hosting** | `ledger-live-support.webflow.io`, `metamask-restore.pages.dev` — brand names on sites anyone can create |
 | **Page brand check** | A page whose title, site name or logo says "PayPal" and asks for a password on a non-PayPal domain |
 | **Warning page** | Dangerous sites (score 60+) are stopped with a full-page warning *before* they load; "open anyway" trusts the site |
@@ -206,12 +212,20 @@ Add entries to `rules/blocklist.json` following the [Declarative Net Request sch
 
 ### Phishing feeds
 
-Feeds are listed in `FEEDS` at the top of `background/service-worker.js`. Each one is downloaded on install/startup and then hourly (`chrome.alarms`), using the ETag so unchanged lists cost a single 304 response. Entries are kept in `chrome.storage.local`.
+Feeds are listed in `FEEDS` at the top of `background/service-worker.js`. Each one is downloaded on install/startup and then on its own schedule (`chrome.alarms` checks hourly), using the ETag so unchanged lists cost a single 304 response. Entries are kept in `chrome.storage.local`.
+
+- **PhishTank** (on by default, part of "Phishing Feed"): ~40k verified, still-online phishing URLs from `data.phishtank.com/data/online-valid.csv.gz` (1.5 MB gzip, unpacked with `DecompressionStream`). Without an API key PhishTank allows about 75 downloads per 3 days per IP, so it is fetched every 6 hours and "Update feeds now" won't fetch it again within an hour.
 
 - **OpenPhish community feed** (on by default): ~300 currently-live phishing URLs, via OpenPhish's official GitHub mirror.
-- **Phishing.Database active domains** (off by default, "Extended Feed" in Settings): ~400k domains, ~11 MB. Larger, but it lists a few legitimate sites (e.g. gravatar.com, pastebin.com), so trusted domains are always skipped.
+- **Phishing.Database active domains** (off by default, "Extended Feed" in Settings): ~400k domains, ~11 MB. Larger, but it lists a few legitimate sites (e.g. gravatar.com, pastebin.com), so trusted, shared and popular domains are always skipped.
 
-URL-type entries on trusted hosts (e.g. a phishing form on docs.google.com) only match that exact URL, never the whole host. PhishTank isn't included because its download needs a registered API key.
+How URL feeds are matched (`buildFeedIndex` / `matchFeed` in `background/detection-engine.js`):
+
+- A host is blocked as a whole when the feed lists its home page, or when it is throwaway (a raw IP, or a user site on a free hosting platform such as `x.weebly.com`).
+- Everything else matches by link: the listed path and anything below it. This covers trusted domains (a phishing form on docs.google.com), shared services in `SHARED_SERVICE_DOMAINS` (bit.ly, qrco.de, jotform.com, dropbox, Mailchimp…), hosts with 5 or more different listed links, government/university sites (hacked, not malicious), and the 50,000 most-visited domains in `rules/popular-domains.txt`.
+- On redirect endpoints (`/url`, `/away.php`, `/l`…) the query string is part of the link; tracking parameters (`utm_*`, `fbclid`…) are ignored.
+
+`rules/popular-domains.txt` is generated from the free Cisco Umbrella top-1m list with `node tools/build-popular-domains.mjs top-1m.csv`.
 
 ---
 
@@ -249,7 +263,7 @@ GitHub Actions runs the same tests on Node 22 and 24 for every push and pull req
 | `notifications` | Desktop alerts when a dangerous site is visited |
 | `declarativeNetRequest` | Block known bad URLs at the network level |
 | `scripting` | Inject content scripts programmatically when needed |
-| `alarms` | Refresh the phishing feeds every hour |
+| `alarms` | Refresh the phishing feeds (hourly check) |
 | `unlimitedStorage` | Room for the optional ~11 MB extended feed |
 | `webRequestBlocking` (Firefox) | Stop a dangerous page before the request is sent |
 
@@ -257,7 +271,7 @@ GitHub Actions runs the same tests on Node 22 and 24 for every push and pull req
 
 ## Privacy
 
-PhishGuard runs **entirely locally**. No URLs, domains, or page content are ever sent to any server. All analysis happens in the browser using the bundled detection engine. The only network requests the extension makes are downloads of the public phishing feeds from raw.githubusercontent.com (no cookies, nothing about your browsing included).
+PhishGuard runs **entirely locally**. No URLs, domains, or page content are ever sent to any server. All analysis happens in the browser using the bundled detection engine. The only network requests the extension makes are downloads of the public phishing feeds from raw.githubusercontent.com and data.phishtank.com (no cookies, nothing about your browsing included).
 
 In Chrome, the warning page replaces the tab as navigation starts, so the request to the dangerous site may already have been sent, but the page never renders. Firefox cancels the request entirely.
 

@@ -3,6 +3,7 @@
 // for Firefox, so keep every chrome.* call promise-based (no callbacks).
 import {
   analyseDomain, getRiskLevel, isTrustedHost, extractBaseDomain, checkBrandClaims,
+  buildFeedIndex, matchFeed, parsePhishTankCsv,
 } from './detection-engine.js';
 
 const IS_MV2 = chrome.runtime.getManifest().manifest_version === 2;
@@ -10,7 +11,7 @@ const IS_MV2 = chrome.runtime.getManifest().manifest_version === 2;
 // ── Settings (kept in memory so blocking decisions can be synchronous) ───────
 const DEFAULT_SETTINGS = {
   notificationsEnabled: true,
-  feedEnabled: true,            // OpenPhish community feed
+  feedEnabled: true,            // OpenPhish community feed + PhishTank
   extendedFeedEnabled: false,   // Phishing.Database (large, a few false positives)
   blockingEnabled: true,        // warning page before dangerous sites load
   allowlist: [],                // registrable domains the user chose to trust
@@ -46,6 +47,11 @@ export const FEEDS = [
   { id: 'openphish', setting: 'feedEnabled', kind: 'urls',
     name: 'OpenPhish community feed',
     url: 'https://raw.githubusercontent.com/openphish/public_feed/refs/heads/main/feed.txt' },
+  // PhishTank allows ~75 downloads per 3 days per IP without an API key, so it
+  // is checked every 6 hours and "Update feeds now" can't hammer it.
+  { id: 'phishtank', setting: 'feedEnabled', kind: 'urls', format: 'phishtank-csv',
+    name: 'PhishTank', refreshMinutes: 360, minForcedMinutes: 60,
+    url: 'https://data.phishtank.com/data/online-valid.csv.gz' },
   { id: 'phishingdb', setting: 'extendedFeedEnabled', kind: 'domains',
     name: 'Phishing.Database (active domains)',
     url: 'https://raw.githubusercontent.com/mitchellkrogza/Phishing.Database/master/phishing-domains-ACTIVE.txt' },
@@ -53,42 +59,43 @@ export const FEEDS = [
 const FEED_ALARM = 'phishguard-feed-refresh';
 const FEED_REFRESH_MINUTES = 60;
 
-const feedHosts = new Map();       // hostname → feed name
-const feedUrlPrefixes = new Map(); // hostname → [{ prefix, feed }] for shared hosts
+let feedIndex = { hosts: new Map(), prefixes: new Map() };
+let popularDomains = null;
 
-function indexFeed(feed, entries) {
-  for (const raw of entries) {
-    const line = raw.trim();
-    if (!line || line.startsWith('#')) continue;
-    if (feed.kind === 'urls') {
-      let u;
-      try { u = new URL(line); } catch { continue; }
-      const host = u.hostname.toLowerCase();
-      // Trusted hosts (docs.google.com, forms on big platforms…) are matched by
-      // URL prefix only, never by whole host.
-      if (isTrustedHost(host)) {
-        const list = feedUrlPrefixes.get(host) || [];
-        list.push({ prefix: line.replace(/\/+$/, ''), feed: feed.name });
-        feedUrlPrefixes.set(host, list);
-      } else {
-        feedHosts.set(host, feed.name);
-      }
-    } else {
-      const host = line.toLowerCase();
-      if (!isTrustedHost(host)) feedHosts.set(host, feed.name);
-    }
+// Popular sites are never blocked as a whole because of one reported link
+async function loadPopularDomains() {
+  if (popularDomains) return popularDomains;
+  try {
+    const res = await fetch(chrome.runtime.getURL('rules/popular-domains.txt'), { credentials: 'omit' });
+    if (!res.ok) throw new Error(`HTTP ${res.status}`);
+    const text = await res.text();
+    popularDomains = new Set(text.split('\n').map(l => l.trim()).filter(l => l && !l.startsWith('#')));
+  } catch {
+    return new Set();                            // retried on the next rebuild
   }
+  return popularDomains;
 }
 
 async function rebuildFeedIndex() {
-  feedHosts.clear();
-  feedUrlPrefixes.clear();
   const keys = FEEDS.map(f => `feed:${f.id}`);
   const stored = await chrome.storage.local.get(keys);
-  for (const feed of FEEDS) {
-    const data = stored[`feed:${feed.id}`];
-    if (settings[feed.setting] && data?.entries) indexFeed(feed, data.entries);
+  const popular = await loadPopularDomains();
+  feedIndex = buildFeedIndex(FEEDS
+    .filter(feed => settings[feed.setting] && stored[`feed:${feed.id}`]?.entries)
+    .map(feed => ({ name: feed.name, kind: feed.kind, entries: stored[`feed:${feed.id}`].entries })),
+  { popular });
+}
+
+// Feed body → list of entries. Handles .gz files served as application/gzip.
+async function readFeedEntries(feed, res) {
+  let bytes = new Uint8Array(await res.arrayBuffer());
+  if (bytes[0] === 0x1f && bytes[1] === 0x8b) {
+    const stream = new Blob([bytes]).stream().pipeThrough(new DecompressionStream('gzip'));
+    bytes = new Uint8Array(await new Response(stream).arrayBuffer());
   }
+  const text = new TextDecoder().decode(bytes);
+  if (feed.format === 'phishtank-csv') return parsePhishTankCsv(text);
+  return text.split('\n').map(l => l.trim()).filter(Boolean);
 }
 
 export async function refreshFeeds({ force = false } = {}) {
@@ -97,7 +104,8 @@ export async function refreshFeeds({ force = false } = {}) {
     const key = `feed:${feed.id}`;
     if (!settings[feed.setting]) { status[feed.id] = 'disabled'; continue; }
     const { [key]: old = {} } = await chrome.storage.local.get(key);
-    if (!force && old.checked && Date.now() - old.checked < (FEED_REFRESH_MINUTES - 1) * 60000) {
+    const minutes = force ? (feed.minForcedMinutes || 0) : (feed.refreshMinutes || FEED_REFRESH_MINUTES) - 1;
+    if (old.checked && Date.now() - old.checked < minutes * 60000) {
       status[feed.id] = 'fresh';
       continue;
     }
@@ -110,7 +118,8 @@ export async function refreshFeeds({ force = false } = {}) {
         continue;
       }
       if (!res.ok) throw new Error(`HTTP ${res.status}`);
-      const entries = (await res.text()).split('\n').map(l => l.trim()).filter(Boolean);
+      const entries = await readFeedEntries(feed, res);
+      if (entries.length === 0) throw new Error('empty feed');
       await chrome.storage.local.set({ [key]: {
         entries, etag: res.headers.get('etag') || null,
         updated: Date.now(), checked: Date.now(), count: entries.length, error: null,
@@ -126,22 +135,7 @@ export async function refreshFeeds({ force = false } = {}) {
 }
 
 function checkFeed(urlStr) {
-  let url;
-  try { url = new URL(urlStr); } catch { return null; }
-  const host = url.hostname.toLowerCase();
-  const prefixes = feedUrlPrefixes.get(host);
-  if (prefixes) {
-    const full = urlStr.replace(/\/+$/, '');
-    const hit = prefixes.find(p => full.startsWith(p.prefix));
-    if (hit) return { feed: hit.feed, byUrl: true };
-  }
-  // Exact host, or any parent domain listed in the feed
-  const parts = host.split('.');
-  for (let i = 0; i < parts.length - 1; i++) {
-    const name = feedHosts.get(parts.slice(i).join('.'));
-    if (name) return { feed: name, byUrl: false };
-  }
-  return null;
+  return matchFeed(feedIndex, urlStr);
 }
 
 // ── Startup: restore settings, tab state and feeds ───────────────────────────

@@ -1,3 +1,29 @@
+# PhishGuard 1.2.0: PhishTank feed, more brands
+
+Tested on 500 random live phishing URLs from PhishTank (2026-12-19), 1.1.0 caught only 1.4% of them with default settings. This release adds PhishTank as a feed and new rules based on what it missed.
+
+## New
+
+1. **PhishTank feed.** Downloads PhishTank's verified, still-online phishing URLs (about 41,000, 1.5 MB gzip) every 6 hours, as part of the "Phishing Feed" setting. PhishTank allows about 75 key-less downloads per 3 days per IP, so "Update feeds now" won't fetch it again within an hour.
+2. **Safer feed matching** (applies to OpenPhish too). PhishTank lists many links on shared services (qrco.de, bit.ly, jotform, dropbox, Mailchimp…) and a few wrong entries on real sites (kakaku.com, a bank's home page). A host is now blocked as a whole only when its home page is listed or it is throwaway (raw IP, free hosting user site). Otherwise only the listed links match. Popular sites (`rules/popular-domains.txt`, top 50,000 domains from Cisco Umbrella, regenerated with `tools/build-popular-domains.mjs`) and shared services are never blocked as a whole. Prefix matching now stops at a path boundary, so `bit.ly/abc` no longer matches `bit.ly/abcdef`. The extended domain feed skips popular sites too (fixes the gravatar.com false positive).
+3. **More brands.** Allegro and Allegro Lokalnie (the top named target on PhishTank), OLX, Vinted, InPost, Xfinity/Comcast, Optus, Telstra, Bradesco, Itaú, Nubank, Caixa, SMBC, Interactive Brokers, WeTransfer, Poste Italiane, La Banque Postale, Société Générale (socgen), Mercari, Capitec, Ameli.
+4. **More abused TLDs and hosting.** `.sbs .cfd .lat .pics .cyou .surf .buzz .casa .icu .bond .rest .mom .autos .boats .quest` count as abused TLDs, and free subdomain services (`eu.cc`, `us.kg`, `dpdns.org`, `qzz.io`…) like one. Site builders seen in PhishTank (start.page, bolt.host, lovable.app, myportfolio.com, r2.dev, wixstudio.com…) are covered by the brand-on-free-hosting check.
+
+## Results
+
+| Check | 1.1.0 | 1.2.0 |
+|---|---|---|
+| 500 random live PhishTank URLs, default settings | 1.4% | 96.8% |
+| 500 newest PhishTank URLs, default settings | 3.4% | 97.6% |
+| 500 random PhishTank URLs (holdout, not used for tuning), address alone | 1.4% | 10.6% |
+| 500 newest PhishTank URLs, address alone | 3.0% | 25.6% |
+| OpenPhish URLs (300), address alone | 9.3% | 12.0% |
+| Top 10,000 websites, Warning/Danger by address | 2 | 2 (unchanged) |
+| Top 10,000 home pages matched by the feeds | n/a | 0 |
+| Automated tests | 133 | 164, all passing |
+
+The default-settings numbers are high because the test URLs come from the same PhishTank list the feed downloads; they show the feed works, not how quickly new phishing is caught. The rest of the 3% are links that went offline between downloads, URLs on popular sites that are deliberately not blocked as a whole, and the wrong entries mentioned above.
+
 # PhishGuard 1.1.0: feeds, free-hosting check, warning page
 
 ## New

@@ -2,6 +2,7 @@
 import { test, before } from 'node:test';
 import assert from 'node:assert/strict';
 import { createMockBrowser, tick } from './helpers/mock-browser.mjs';
+import { gzipSync } from 'node:zlib';
 
 const OPENPHISH_FEED = [
   'https://evil-feed-site.com/login',
@@ -9,9 +10,18 @@ const OPENPHISH_FEED = [
   'http://random-words-here.shop/',
 ].join('\n');
 
+const PHISHTANK_CSV = [
+  'phish_id,url,phish_detail_url,submission_time,verified,verification_time,online,target',
+  '9578083,https://allegro-oferta-911.example/,http://www.phishtank.com/phish_detail.php?phish_id=9578083,2026-12-18T21:00:18+00:00,yes,2026-12-18T21:11:59+00:00,yes,Allegro',
+  '9578084,https://qrco.de/beDprM?ikanikan,http://www.phishtank.com/phish_detail.php?phish_id=9578084,2026-12-18T21:00:18+00:00,yes,2026-12-18T21:11:59+00:00,yes,Other',
+  '9578085,https://kakaku.com/,http://www.phishtank.com/phish_detail.php?phish_id=9578085,2026-12-18T21:00:18+00:00,yes,2026-12-18T21:11:59+00:00,yes,Other',
+].join('\n');
+
 let m;
 before(async () => {
-  m = createMockBrowser({ manifestVersion: 3, feeds: { 'openphish/public_feed': OPENPHISH_FEED } });
+  m = createMockBrowser({ manifestVersion: 3, feeds: {
+    'openphish/public_feed': OPENPHISH_FEED, 'data.phishtank.com': gzipSync(PHISHTANK_CSV),
+    'rules/popular-domains.txt': '# test list\nkakaku.com\n' } });
   globalThis.chrome = m.api;
   globalThis.fetch = m.fetchMock;
   await import('../background/service-worker.js');
@@ -161,6 +171,30 @@ test('hourly refresh sends the ETag and handles 304 Not Modified', async () => {
   assert.equal(m.fetches[0].opts.headers['If-None-Match'], '"v1"');
   const { 'feed:openphish': after } = await m.api.storage.local.get('feed:openphish');
   assert.equal(after.count, 3);
+});
+
+test('PhishTank gzip CSV is downloaded and used, shared short links by exact URL', async () => {
+  const status = await m.sendMessage({ type: 'GET_FEED_STATUS' });
+  assert.equal(status.feeds.find(f => f.id === 'phishtank').count, 3);
+  const tab = await navigate(['https://allegro-oferta-911.example/oferta/123']);
+  assert.ok(blockedTabs().includes(tab));
+  const short = await navigate(['https://qrco.de/beDprM']);
+  const other = await navigate(['https://qrco.de/someone-elses-menu']);
+  assert.ok(blockedTabs().includes(short));
+  assert.ok(!blockedTabs().includes(other));
+});
+
+test('a popular site listed by mistake is not blocked as a whole', async () => {
+  const tab = await navigate(['https://kakaku.com/']);
+  assert.ok(!blockedTabs().includes(tab));
+});
+
+test('"Update feeds now" does not re-download PhishTank within an hour', async () => {
+  m.fetches.length = 0;
+  const r = await m.sendMessage({ type: 'REFRESH_FEEDS' });
+  assert.equal(r.status.phishtank, 'fresh');
+  assert.ok(!m.fetches.some(f => f.url.includes('phishtank')));
+  assert.ok(m.fetches.some(f => f.url.includes('openphish')));
 });
 
 // ── 2. Brand on free hosting ──────────────────────────────────────────────────
